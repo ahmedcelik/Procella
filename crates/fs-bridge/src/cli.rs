@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 use vault_core::{
     VaultError, VaultResult,
     cryfs::{CryFsCipherKind, ScryptParams},
+    pqc::Argon2Config,
 };
 use zeroize::Zeroizing;
 
@@ -25,16 +26,22 @@ pub struct ProcellaCli {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Initialize a new CryFS-compatible vault directory
+    /// Initialize a new vault directory (CryFS by default; pass `--pqc` for ML-KEM-1024 + Classic McEliece)
     Init {
         vault_dir: PathBuf,
         #[arg(long, default_value = "aes-256-gcm")]
         cipher: String,
         #[arg(long, default_value_t = 4 * 1024 * 1024)]
         block_size: u64,
+        /// Use Post-Quantum profile (ML-KEM-1024 + Classic McEliece 8192128 + Argon2id + Cascade AEAD)
+        #[arg(long, default_value_t = false)]
+        pqc: bool,
+        /// Optional duress password (PQC vaults only): silently shreds real slot and opens a fresh empty disk
+        #[arg(long)]
+        duress_password: Option<String>,
         #[arg(long)]
         password: Option<String>,
-        /// Use faster scrypt parameters (for quick local testing only)
+        /// Use faster KDF parameters (for quick local testing only)
         #[arg(long, default_value_t = false)]
         fast_kdf: bool,
     },
@@ -184,25 +191,49 @@ where
             vault_dir,
             cipher,
             block_size,
+            pqc,
+            duress_password,
             password,
             fast_kdf,
         } => {
             let pwd = read_password(password, "New vault password: ")?;
-            let cipher_kind = CryFsCipherKind::from_name(&cipher)?;
-            let kdf = if fast_kdf {
-                ScryptParams::fast_test()
-            } else {
-                ScryptParams::default_production()
-            };
             let session = VaultSession::new_locked(None);
-            session.create_and_unlock(&vault_dir, &pwd, cipher_kind, block_size, &kdf)?;
-            session.lock();
-            println!(
-                "Initialized CryFS vault at {} (cipher: {}, block_size: {} B)",
-                vault_dir.display(),
-                cipher_kind.as_name(),
-                block_size
-            );
+            if pqc {
+                let argon2 = if fast_kdf {
+                    Argon2Config::FAST_TEST
+                } else {
+                    Argon2Config::PRODUCTION
+                };
+                session.create_pqc_and_unlock(
+                    &vault_dir,
+                    &pwd,
+                    duress_password.as_deref(),
+                    block_size,
+                    argon2,
+                )?;
+                session.lock();
+                println!(
+                    "Initialized Procella PQC vault at {} (ML-KEM-1024 + Classic McEliece 8192128 + Cascade AEAD, block_size: {} B, duress: {})",
+                    vault_dir.display(),
+                    block_size,
+                    if duress_password.is_some() { "enabled" } else { "disabled" }
+                );
+            } else {
+                let cipher_kind = CryFsCipherKind::from_name(&cipher)?;
+                let kdf = if fast_kdf {
+                    ScryptParams::fast_test()
+                } else {
+                    ScryptParams::default_production()
+                };
+                session.create_and_unlock(&vault_dir, &pwd, cipher_kind, block_size, &kdf)?;
+                session.lock();
+                println!(
+                    "Initialized CryFS vault at {} (cipher: {}, block_size: {} B)",
+                    vault_dir.display(),
+                    cipher_kind.as_name(),
+                    block_size
+                );
+            }
             Ok(())
         }
         Command::Passwd {

@@ -7,6 +7,7 @@ use std::{
 use vault_core::{
     VaultError, VaultResult,
     cryfs::{CryFsCipherKind, ScryptParams},
+    pqc::Argon2Config,
 };
 
 use crate::{CryFsVirtualFs, DirEntry, NodeAttr, VirtualFs};
@@ -39,6 +40,21 @@ impl VaultSession {
         kdf: &ScryptParams,
     ) -> VaultResult<()> {
         let fs = CryFsVirtualFs::create(base_dir, password, cipher, blocksize_bytes, kdf)?;
+        *self.inner.write().unwrap() = Some(Arc::new(fs));
+        *self.last_activity.write().unwrap() = Instant::now();
+        Ok(())
+    }
+
+    pub fn create_pqc_and_unlock(
+        &self,
+        base_dir: &Path,
+        password: &str,
+        duress_password: Option<&str>,
+        blocksize_bytes: u64,
+        argon2: Argon2Config,
+    ) -> VaultResult<()> {
+        let fs =
+            CryFsVirtualFs::create_pqc(base_dir, password, duress_password, blocksize_bytes, argon2)?;
         *self.inner.write().unwrap() = Some(Arc::new(fs));
         *self.last_activity.write().unwrap() = Instant::now();
         Ok(())

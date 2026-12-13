@@ -70,7 +70,8 @@ pub extern "system" fn Java_dev_procella_nativecore_ProcellaCore_nativeVaultExis
     let Ok(dir) = jstr(&mut env, base_dir) else {
         return 0;
     };
-    if Path::new(&dir).join("cryfs.config").is_file() {
+    let d = Path::new(&dir);
+    if d.join("cryfs.config").is_file() || d.join("procella.vault").is_file() {
         1
     } else {
         0

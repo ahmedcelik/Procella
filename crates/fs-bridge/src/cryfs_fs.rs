@@ -8,12 +8,13 @@ use std::{
 use vault_core::{
     VaultError, VaultResult,
     cryfs::{BLOCK_ID_LEN, BlockId, CryConfig, CryFsCipherKind, ScryptParams},
+    pqc::{Argon2Config, CascadeAead, PqKeystoreTable, PqVaultHeader, SoftwareOnlyBinding},
 };
 
 use crate::{
     DirEntry, NodeAttr, NodeKind, VirtualFs,
     blobstore::CryFsBlobStore,
-    blockstore::{CryFsBlockStore, write_atomic_fsync},
+    blockstore::{BlockCipher, CryFsBlockStore, write_atomic_fsync},
 };
 
 const FSBLOB_FORMAT_VERSION: u16 = 1;
@@ -118,8 +119,107 @@ impl CryFsVirtualFs {
         Ok(())
     }
 
-    /// Opens an existing CryFS vault in `base_dir` using `password`.
+    /// Creates a brand-new Post-Quantum Procella vault (`ML-KEM-1024 + Classic McEliece 8192128`
+    /// + `Argon2id` + 512-bit Cascade AEAD + optional constant-time Duress password).
+    pub fn create_pqc(
+        base_dir: &Path,
+        password: &str,
+        duress_password: Option<&str>,
+        blocksize_bytes: u64,
+        argon2: Argon2Config,
+    ) -> VaultResult<Self> {
+        fs::create_dir_all(base_dir)?;
+        let hdr_path = base_dir.join("procella.vault");
+        let ks_path = base_dir.join("procella.pqkey");
+        if hdr_path.exists() || base_dir.join("cryfs.config").exists() {
+            return Err(VaultError::AlreadyExists(base_dir.display().to_string()));
+        }
+
+        let hw = SoftwareOnlyBinding;
+        let (header, keystore, real_mk, real_root, _decoy_root) = PqVaultHeader::create(
+            password,
+            duress_password,
+            blocksize_bytes,
+            argon2,
+            &hw,
+        )?;
+        write_atomic_fsync(&hdr_path, &header.serialize())?;
+        write_atomic_fsync(&ks_path, &keystore.serialize())?;
+
+        let cache_blocks = ((64 * 1024 * 1024) / blocksize_bytes.max(1)).clamp(8, 256) as usize;
+        let blocks = Arc::new(CryFsBlockStore::new_with_cipher(
+            base_dir.to_path_buf(),
+            BlockCipher::PqCascade(CascadeAead::from_key_material(real_mk.as_bytes())),
+            blocksize_bytes as usize,
+            cache_blocks,
+        )?);
+        let blobs = CryFsBlobStore::new(Arc::clone(&blocks));
+
+        let root_hdr = encode_fsblob_header(TYPE_DIR, &real_root);
+        blobs.create_with_id(real_root, &root_hdr)?;
+
+        Ok(Self {
+            root_blob: real_root,
+            blobs,
+            blocks,
+            fs_lock: RwLock::new(()),
+        })
+    }
+
+    /// Opens an existing vault in `base_dir` (auto-detects `procella.vault` PQC vs `cryfs.config`).
     pub fn open(base_dir: &Path, password: &str) -> VaultResult<Self> {
+        let pqc_hdr_path = base_dir.join("procella.vault");
+        if pqc_hdr_path.is_file() {
+            let pqc_ks_path = base_dir.join("procella.pqkey");
+            let raw_hdr = fs::read(&pqc_hdr_path)?;
+            let raw_ks = fs::read(&pqc_ks_path)?;
+            let header = PqVaultHeader::deserialize(&raw_hdr)?;
+            let keystore = PqKeystoreTable::deserialize(&raw_ks)?;
+
+            let hw = SoftwareOnlyBinding;
+            let unlocked = header.unlock_o1(&keystore, password, &hw)?;
+
+            // Identical atomic header + keystore rewrite on BOTH Normal (chaff refresh) & Duress (shred)
+            write_atomic_fsync(&pqc_hdr_path, &unlocked.updated_header.serialize())?;
+            write_atomic_fsync(&pqc_ks_path, &unlocked.updated_keystore.serialize())?;
+
+            let cache_blocks =
+                ((64 * 1024 * 1024) / header.blocksize_bytes.max(1)).clamp(8, 256) as usize;
+            let blocks = Arc::new(CryFsBlockStore::new_with_cipher(
+                base_dir.to_path_buf(),
+                BlockCipher::PqCascade(CascadeAead::from_key_material(
+                    unlocked.master_key.as_bytes(),
+                )),
+                header.blocksize_bytes as usize,
+                cache_blocks,
+            )?);
+            let blobs = CryFsBlobStore::new(Arc::clone(&blocks));
+
+            if unlocked.is_duress_triggered {
+                // Format fresh empty encrypted root for duress decoy
+                let decoy_hdr = encode_fsblob_header(TYPE_DIR, &unlocked.root_blob);
+                blobs.create_with_id(unlocked.root_blob, &decoy_hdr)?;
+            } else {
+                // Verify real root + write 1 chaff block for I/O parity with duress format
+                let root_raw = blobs.read_all(&unlocked.root_blob)?;
+                let (btype, _) = decode_fsblob_header(&root_raw)?;
+                if btype != TYPE_DIR {
+                    return Err(VaultError::Corrupted("root blob is not a directory".into()));
+                }
+                let chaff_id = BlockId::random();
+                let chaff_hdr = encode_fsblob_header(TYPE_DIR, &chaff_id);
+                blobs.create_with_id(chaff_id, &chaff_hdr)?;
+                let _ = blocks.remove(&chaff_id);
+            }
+
+            return Ok(Self {
+                root_blob: unlocked.root_blob,
+                blobs,
+                blocks,
+                fs_lock: RwLock::new(()),
+            });
+        }
+
         let config_path = base_dir.join("cryfs.config");
         let raw_cfg = fs::read(&config_path)
             .map_err(|e| {
@@ -646,5 +746,41 @@ mod tests {
 
         fs.unlink("/archive/moved.bin").unwrap();
         assert!(fs.readdir("/archive").unwrap().is_empty());
+    }
+
+    #[test]
+    fn pqc_vault_full_lifecycle_and_duress_fresh_disk() {
+        let dir = TempDir::new().unwrap();
+        {
+            let fs = CryFsVirtualFs::create_pqc(
+                dir.path(),
+                "real-pass",
+                Some("duress-pass"),
+                4096,
+                Argon2Config::FAST_TEST,
+            )
+            .unwrap();
+            fs.mkdir("/private", 0o755).unwrap();
+            fs.create_file("/private/secret.txt", 0o644).unwrap();
+            fs.write_at("/private/secret.txt", 0, b"post-quantum secret")
+                .unwrap();
+        }
+
+        // 1. Auto-detect opens PQC vault with real password
+        {
+            let fs = CryFsVirtualFs::open(dir.path(), "real-pass").unwrap();
+            let mut buf = [0u8; 19];
+            let n = fs.read_at("/private/secret.txt", 0, &mut buf).unwrap();
+            assert_eq!(&buf[..n], b"post-quantum secret");
+        }
+
+        // 2. Typing duress password opens silently as a fresh empty disk and shreds real slot
+        {
+            let fs = CryFsVirtualFs::open(dir.path(), "duress-pass").unwrap();
+            assert!(fs.readdir("/").unwrap().is_empty());
+        }
+
+        // 3. Real password is now permanently rejected
+        assert!(CryFsVirtualFs::open(dir.path(), "real-pass").is_err());
     }
 }

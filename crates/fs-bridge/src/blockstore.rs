@@ -11,8 +11,38 @@ use rand::{RngCore, rngs::OsRng};
 use vault_core::{
     VaultError, VaultResult,
     cryfs::{BLOCK_ID_LEN, BlockId, CryFsCipher},
+    pqc::{CASCADE_OVERHEAD, CascadeAead},
 };
 use zeroize::Zeroizing;
+
+/// Block cipher backend: standard CryFS AEAD or Post-Quantum 512-bit Cascade AEAD.
+pub enum BlockCipher {
+    CryFs(CryFsCipher),
+    PqCascade(CascadeAead),
+}
+
+impl BlockCipher {
+    fn overhead(&self) -> usize {
+        match self {
+            Self::CryFs(c) => c.kind().overhead(),
+            Self::PqCascade(_) => CASCADE_OVERHEAD,
+        }
+    }
+
+    fn encrypt(&self, plaintext: &[u8], block_id: &BlockId) -> VaultResult<Vec<u8>> {
+        match self {
+            Self::CryFs(c) => c.encrypt(plaintext),
+            Self::PqCascade(c) => c.encrypt(plaintext, block_id.as_bytes()),
+        }
+    }
+
+    fn decrypt(&self, ciphertext: &[u8], block_id: &BlockId) -> VaultResult<Vec<u8>> {
+        match self {
+            Self::CryFs(c) => c.decrypt(ciphertext),
+            Self::PqCascade(c) => c.decrypt(ciphertext, block_id.as_bytes()),
+        }
+    }
+}
 
 /// CryFS on-disk block file header (`"cryfs;block;0\0"`, 14 bytes).
 const ONDISK_HEADER: &[u8] = b"cryfs;block;0\0";
@@ -28,7 +58,7 @@ type BlockCacheEntry = (u64, Zeroizing<Vec<u8>>);
 /// CryFS-compatible encrypted on-disk block store with atomic writes and a zeroized LRU cache.
 pub struct CryFsBlockStore {
     base_dir: PathBuf,
-    cipher: CryFsCipher,
+    cipher: BlockCipher,
     physical_block_size: usize,
     client_id: u32,
     cache: Mutex<LruCache<BlockId, BlockCacheEntry>>,
@@ -41,11 +71,25 @@ impl CryFsBlockStore {
         physical_block_size: usize,
         cache_capacity: usize,
     ) -> VaultResult<Self> {
+        Self::new_with_cipher(
+            base_dir,
+            BlockCipher::CryFs(cipher),
+            physical_block_size,
+            cache_capacity,
+        )
+    }
+
+    pub fn new_with_cipher(
+        base_dir: PathBuf,
+        cipher: BlockCipher,
+        physical_block_size: usize,
+        cache_capacity: usize,
+    ) -> VaultResult<Self> {
         let cap = NonZeroUsize::new(cache_capacity.max(1)).unwrap();
-        let overhead = Self::total_overhead(cipher.kind().overhead());
+        let overhead = Self::total_overhead(cipher.overhead());
         if physical_block_size <= overhead + 16 {
             return Err(VaultError::Corrupted(format!(
-                "block size {physical_block_size} too small for CryFS overhead {overhead}"
+                "block size {physical_block_size} too small for block overhead {overhead}"
             )));
         }
         let mut cid = [0u8; 4];
@@ -66,7 +110,7 @@ impl CryFsBlockStore {
 
     /// Usable plaintext bytes per block after on-disk, encryption, and integrity headers.
     pub fn usable_block_size(&self) -> usize {
-        self.physical_block_size - Self::total_overhead(self.cipher.kind().overhead())
+        self.physical_block_size - Self::total_overhead(self.cipher.overhead())
     }
 
     pub fn base_dir(&self) -> &Path {
@@ -111,7 +155,7 @@ impl CryFsBlockStore {
             )));
         }
         let ciphertext = &after_ondisk[ENCRYPTED_VERSION.len()..];
-        let decrypted = self.cipher.decrypt(ciphertext)?;
+        let decrypted = self.cipher.decrypt(ciphertext, id)?;
 
         if decrypted.len() < INTEGRITY_HEADER_LEN {
             return Err(VaultError::Corrupted("decrypted block shorter than integrity header".into()));
@@ -160,7 +204,7 @@ impl CryFsBlockStore {
         plain.extend_from_slice(&next_version.to_le_bytes());
         plain.extend_from_slice(payload);
 
-        let ciphertext = self.cipher.encrypt(&plain)?;
+        let ciphertext = self.cipher.encrypt(&plain, id)?;
 
         let mut ondisk =
             Vec::with_capacity(ONDISK_HEADER.len() + ENCRYPTED_VERSION.len() + ciphertext.len());
