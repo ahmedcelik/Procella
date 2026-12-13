@@ -1,0 +1,63 @@
+<!--
+  ~ Copyright (c) 2022 2bllw8
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+<resources>
+    <string name="app_name">Procella</string>
+
+    <string name="anemo_description">Archiviazione privata locale</string>
+    <string name="anemo_info">I file archiviati nell\'archivio di Procella sono privati e le altre app non possono accedervi senza il consenso dell\'utente</string>
+
+    <string name="password_label">Password di Procella</string>
+
+    <string name="password_hint_field">Password</string>
+    <string name="password_hint_repeat">Digita di nuovo per confermare</string>
+    <string name="password_hint_current">Password attuale</string>
+
+    <string name="password_error_length">La password dovrebbe essere lunga almeno %1$d caratteri</string>
+    <string name="password_error_mismatch">Le password non corrispondono</string>
+    <string name="password_error_wrong">Password errata</string>
+
+    <string name="password_input_message">Digita la tua password di Procella per sbloccare l\'archiviazione</string>
+    <string name="password_input_action">Sblocca</string>
+
+    <string name="password_set_title">Aggiungi la protezione con password</string>
+    <string name="password_set_message">Imposta una password per bloccare l\'accesso all\'archiviazione di Procella</string>
+    <string name="password_set_action">Imposta password</string>
+
+    <string name="password_change_title">Modifica password</string>
+    <string name="password_change_message">Modifica la password per sbloccare l\'archiviazione di Procella</string>
+    <string name="password_change_action">Modifica</string>
+    <string name="password_change_remove">Rimuovi</string>
+
+    <string name="receiver_label">Importa in Procella</string>
+
+    <string name="receiver_importing_message">Importando file…</string>
+    <string name="receiver_importing_done_ok">Importato in Procella</string>
+    <string name="receiver_importing_done_fail">Impossibile importare file. Riprova</string>
+
+    <string name="receiver_default_file_name">File condiviso</string>
+
+    <string name="tile_title">Archiviazione di Procella</string>
+
+    <string name="tile_lock">Blocca Procella</string>
+    <string name="tile_unlock">Sblocca Procella</string>
+    <string name="tile_status_locked">Bloccato</string>
+    <string name="tile_status_unlocked">Sbloccato</string>
+
+    <string name="tile_auto_lock">L\'archiviazione di Procella è stata bloccata automaticamente</string>
+
+    <string name="launcher_no_activity">Impossibile trovare l\'app File di sistema</string>
+    <string name="shortcut_config_long">Configurazione</string>
+    <string name="shortcut_config_short">Configura</string>
+    <string name="shortcut_config_disabled">Configurazione (disattivata)</string>
+
+    <string name="configuration_label">Configurazione</string>
+    <string name="configuration_shortcut">Mostra il collegamento nell\'elenco delle app</string>
+    <string name="configuration_protection">Protezione</string>
+    <string name="configuration_password_set">Imposta password</string>
+    <string name="configuration_password_change">Modifica password</string>
+    <string name="configuration_storage_lock">Blocca l\'accesso allo spazio di archiviazione</string>
+    <string name="configuration_storage_unlock">Sblocca l\'accesso allo spazio di archiviazione</string>
+    <string name="configuration_storage_lock_auto">Blocca automaticamente l\'accesso dopo 15 minuti</string>
+</resources>

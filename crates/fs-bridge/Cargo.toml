@@ -1,0 +1,21 @@
+[package]
+name = "fs-bridge"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+vault-core.workspace = true
+thiserror.workspace = true
+zeroize.workspace = true
+lru.workspace = true
+rand.workspace = true
+clap = { workspace = true, optional = true }
+rpassword = { workspace = true, optional = true }
+
+[features]
+default = []
+cli = ["dep:clap", "dep:rpassword"]
+
+[dev-dependencies]
+tempfile = "3.15"

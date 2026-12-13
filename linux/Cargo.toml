@@ -1,0 +1,19 @@
+[package]
+name = "procella-linux"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+vault-core.workspace = true
+fs-bridge = { path = "../crates/fs-bridge", features = ["cli"] }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser = { version = "0.15", optional = true }
+ksni = { version = "0.2", optional = true }
+libc = { version = "0.2", optional = true }
+
+[features]
+default = []
+fuse-mount = ["dep:fuser", "dep:ksni", "dep:libc"]

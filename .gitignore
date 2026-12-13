@@ -1,0 +1,37 @@
+.DS_Store
+
+# Android Studio
+*.iml
+.idea
+
+# Bazel
+/.aswb
+/.ijwb
+/bazel-*
+
+# Gradle
+.gradle
+.kotlin/
+local.properties
+/build
+/android/build
+/android/.gradle
+/android/.kotlin/
+/android/local.properties
+**/hs_err_pid*.log
+**/replay_pid*.log
+
+# Rust
+/target
+/dist
+**/*.rs.bk
+/android/app/src/main/jniLibs/
+
+# Sign key
+*.jks
+*.jks.base64
+
+# VSCode
+*/.classpath
+*/.project
+*/.settings

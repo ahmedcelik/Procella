@@ -1,0 +1,18 @@
+<!--
+  ~ Copyright (c) 2021 2bllw8
+  ~ SPDX-License-Identifier: GPL-3.0-only
+  -->
+<resources>
+    <style name="AppTheme" parent="android:Theme.DeviceDefault">
+        <item name="android:colorPrimary">@color/anemo_primary</item>
+        <item name="android:colorPrimaryDark">@color/anemo_primary_dark</item>
+        <item name="android:colorAccent">@color/anemo_accent</item>
+    </style>
+
+    <style name="DialogTheme" parent="android:Theme.DeviceDefault.Dialog.NoActionBar.MinWidth">
+        <item name="android:colorPrimary">@color/anemo_primary</item>
+        <item name="android:colorPrimaryDark">@color/anemo_primary_dark</item>
+        <item name="android:colorAccent">@color/anemo_accent</item>
+        <item name="android:background">@null</item>
+    </style>
+</resources>

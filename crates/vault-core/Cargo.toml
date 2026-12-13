@@ -1,0 +1,21 @@
+[package]
+name = "vault-core"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+zeroize.workspace = true
+subtle.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+hex.workspace = true
+scrypt.workspace = true
+aes-gcm.workspace = true
+chacha20poly1305.workspace = true
+sha2.workspace = true
+hmac.workspace = true
+hkdf.workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "procella-windows"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+vault-core.workspace = true
+fs-bridge = { path = "../crates/fs-bridge", features = ["cli"] }
+thiserror.workspace = true
+winfsp = { version = "0.13", optional = true }
+tray-icon = { version = "0.19", optional = true }
+
+[features]
+default = []
+winfsp-mount = ["dep:winfsp", "dep:tray-icon"]

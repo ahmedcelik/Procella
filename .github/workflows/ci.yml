@@ -1,0 +1,56 @@
+# Thin CI wrapper — all build/test/release logic lives in Rust (`xtask/`).
+name: Procella CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  ci-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: sudo apt-get update && sudo apt-get install -y libfuse3-dev pkg-config libdbus-1-dev
+      - run: cargo xtask ci
+      - run: cargo xtask build-linux --fuse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: procella-linux-x86_64
+          path: dist/procella-linux-x86_64
+
+  ci-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo xtask ci
+      - run: cargo xtask build-windows --installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: procella-windows-installer
+          path: dist/Procella-Setup-*.exe
+
+  ci-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - run: cargo install cargo-ndk
+      - run: cargo xtask build-android --apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: procella-android-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
